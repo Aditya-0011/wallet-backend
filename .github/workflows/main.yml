@@ -29,5 +29,16 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_KEY }}
           port: 22
-          source: "./*"
+          source: "./bin/Release/net9.0/linux-arm64/publish/*"
           target: "~/wallet-backend"
+      
+      - name: Backend Setup
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.VM_IP }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_KEY }}
+          port: 22
+          script: |
+            cd ~/wallet-backend
+            ./move.sh
