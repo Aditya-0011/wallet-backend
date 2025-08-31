@@ -227,13 +227,52 @@ language plpgsql security definer;
 
 create or replace function delete_transaction(in p_id int, in p_accountId int, out error smallint)
 as $$
+declare
+    i_amount numeric;
+    i_createdAt timestamp;
+    i_category_type smallint;
 begin
-    if exists(select 1 from Transactions where Id = p_id and AccountId = p_accountId for update) then
-        delete from Transactions where Id = p_id;
-        error := -1;
+    select t1.Amount, t1.CreatedAt, t2.Type into i_amount, i_createdAt, i_category_type 
+    from Transactions t1 join Categories t2 on t1.CategoryId = t2.Id
+    where t1.Id = p_id and t1.AccountId = p_accountId for update;
+
+    if not found then
+        error := 3;
         return;
     end if;
-    error := 3;
+
+    update Accounts set
+        AllIncome = AllIncome - case when i_category_type = 0 then i_amount else 0 end,
+        AllExpense = AllExpense - case when i_category_type = 1 then i_amount else 0 end,
+
+        MonthIncome = MonthIncome - case
+            when i_category_type = 0 and i_createdAt >= date_trunc('month', now() at time zone 'Asia/Kolkata')
+            then i_amount
+            else 0
+        end,
+        MonthExpense = MonthExpense - case
+            when i_category_type = 1 and i_createdAt >= date_trunc('month', now() at time zone 'Asia/Kolkata')
+            then i_amount
+            else 0
+        end,
+
+        WeekIncome = WeekIncome - case
+            when i_category_type = 0 and i_createdAt >= date_trunc('week', now() at time zone 'Asia/Kolkata')
+            then i_amount
+            else 0
+        end,
+        WeekExpense = WeekExpense - case
+            when i_category_type = 1 and i_createdAt >= date_trunc('week', now() at time zone 'Asia/Kolkata')
+            then i_amount
+            else 0
+        end,
+
+        UpdatedAt = now() at time zone 'Asia/Kolkata'
+    where Id = p_accountId;
+
+    delete from Transactions where Id = p_id;
+
+    error := -1;
 end;
 $$
 language plpgsql security definer;
