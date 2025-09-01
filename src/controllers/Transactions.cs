@@ -15,6 +15,17 @@ public class TransactionController(Database database, Token token) : ControllerB
     private readonly Database _database = database;
     private readonly Token _token = token;
 
+    private static DateTime GetIstTime(DateTime x)
+    {
+        var istTime = x.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(x, DateTimeKind.Local)
+            : x;
+
+        return istTime.Kind == DateTimeKind.Utc
+            ? TimeZoneInfo.ConvertTimeFromUtc(istTime, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"))
+            : istTime;
+    }
+
     [HttpPost("list")]
     public async Task<IActionResult> GetTransactions([FromBody] GetTransaction data)
     {
@@ -53,10 +64,10 @@ public class TransactionController(Database database, Token token) : ControllerB
             if (data.StartDate.HasValue && data.EndDate.HasValue)
             {
                 whereClause += " and t1.createdAt >= @p_start and t1.createdAt <= @p_end";
-                parameters.Add("p_start", data.StartDate.Value);
-                parameters.Add("p_end", data.EndDate.Value);
+                parameters.Add("p_start", GetIstTime(data.StartDate.Value));
+                parameters.Add("p_end", GetIstTime(data.EndDate.Value));
 
-                var today = DateOnly.FromDateTime(DateTime.Now);
+                var today = GetIstTime(DateTime.Now);
                 if (data.StartDate.Value.Equals(today) && data.EndDate.Value.Equals(today))
                 {
                     parameters.Add("p_limit", int.MaxValue);
@@ -112,7 +123,7 @@ public class TransactionController(Database database, Token token) : ControllerB
                 p_categoryId = data.CategoryId,
                 p_description = data.Description,
                 p_amount = data.Amount,
-                p_createdAt = data.CreatedAt
+                p_createdAt = GetIstTime(data.CreatedAt)
             };
             var result = await conn.QuerySingleAsync<short>("select * from add_transaction(@p_accountId, @p_categoryId, @p_description, @p_amount, @p_createdAt)", values);
 
@@ -146,7 +157,7 @@ public class TransactionController(Database database, Token token) : ControllerB
                 p_categoryId = data.CategoryId,
                 p_description = data.Description,
                 p_amount = data.Amount,
-                p_createdAt = data.CreatedAt
+                p_createdAt = GetIstTime(data.CreatedAt)
             };
             var result = await conn.QuerySingleAsync<short>("select * from update_transaction(@p_id, @p_accountId, @p_categoryId, @p_description, @p_amount, @p_createdAt)", values);
 
@@ -207,8 +218,8 @@ public class TransactionController(Database database, Token token) : ControllerB
             var values = new
             {
                 p_accountId = _token.GetUserId(),
-                p_startDate = data.StartDate,
-                p_endDate = data.EndDate
+                p_startDate = GetIstTime(data.StartDate),
+                p_endDate = GetIstTime(data.EndDate)
             };
             var transactions = (await conn.QueryAsync<Transaction>(@"
             select t1.id, t1.categoryId, t1.description, t1.amount, t1.createdAt, t1.updatedAt, 
