@@ -124,6 +124,11 @@ create or replace function add_transaction(in p_accountId int, in p_categoryId i
 as $$
 declare
     i_category_type smallint;
+    i_current_month_start timestamp;
+    i_current_week_start timestamp;
+    i_account_updated_at timestamp;
+    i_reset_month boolean := false;
+    i_reset_week boolean := false;
 begin
     if not exists(select 1 from Categories where Id = p_categoryId and AccountId = p_accountId) then
         error := 1;
@@ -131,6 +136,18 @@ begin
     end if;
 
     select Type into i_category_type from Categories where Id = p_categoryId and AccountId = p_accountId;
+    select UpdatedAt into i_account_updated_at from Accounts where Id = p_accountId;
+
+    i_current_month_start := date_trunc('month', now() at time zone 'Asia/Kolkata');
+    i_current_week_start := date_trunc('week', now() at time zone 'Asia/Kolkata');
+
+    if i_account_updated_at < i_current_month_start then
+        i_reset_month := true;
+    end if;
+
+    if i_account_updated_at < i_current_week_start then
+        i_reset_week := true;
+    end if;
 
     insert into Transactions(AccountId, CategoryId, Description, Amount, CreatedAt, UpdatedAt) 
     values (p_accountId, p_categoryId, p_description, p_amount, p_createdAt, p_createdAt);
@@ -139,26 +156,22 @@ begin
         AllIncome = AllIncome + case when i_category_type = 0 then p_amount else 0 end,
         AllExpense = AllExpense + case when i_category_type = 1 then p_amount else 0 end,
 
-        MonthIncome = MonthIncome + case
-            when i_category_type = 0 and p_createdAt >= date_trunc('month', now() at time zone 'Asia/Kolkata')
-            then p_amount
-            else 0
+        MonthIncome = case 
+            when i_reset_month then case when i_category_type = 0 and p_createdAt >= i_current_month_start then p_amount else 0 end
+            else MonthIncome + case when i_category_type = 0 and p_createdAt >= i_current_month_start then p_amount else 0 end
         end,
-        MonthExpense = MonthExpense + case
-            when i_category_type = 1 and p_createdAt >= date_trunc('month', now() at time zone 'Asia/Kolkata')
-            then p_amount
-            else 0
+        MonthExpense = case 
+            when i_reset_month then case when i_category_type = 1 and p_createdAt >= i_current_month_start then p_amount else 0 end
+            else MonthExpense + case when i_category_type = 1 and p_createdAt >= i_current_month_start then p_amount else 0 end
         end,
 
-        WeekIncome = WeekIncome + case
-            when i_category_type = 0 and p_createdAt >= date_trunc('week', now() at time zone 'Asia/Kolkata')
-            then p_amount
-            else 0
+        WeekIncome = case 
+            when i_reset_week then case when i_category_type = 0 and p_createdAt >= i_current_week_start then p_amount else 0 end
+            else WeekIncome + case when i_category_type = 0 and p_createdAt >= i_current_week_start then p_amount else 0 end
         end,
-        WeekExpense = WeekExpense + case
-            when i_category_type = 1 and p_createdAt >= date_trunc('week', now() at time zone 'Asia/Kolkata')
-            then p_amount
-            else 0
+        WeekExpense = case 
+            when i_reset_week then case when i_category_type = 1 and p_createdAt >= i_current_week_start then p_amount else 0 end
+            else WeekExpense + case when i_category_type = 1 and p_createdAt >= i_current_week_start then p_amount else 0 end
         end,
 
         UpdatedAt = now() at time zone 'Asia/Kolkata'
@@ -177,6 +190,11 @@ declare
     i_old_createdAt timestamp;
     i_old_category_type smallint;
     i_new_category_type smallint;
+    i_current_month_start timestamp;
+    i_current_week_start timestamp;
+    i_account_updated_at timestamp;
+    i_reset_month boolean := false;
+    i_reset_week boolean := false;
 begin
     select t1.Amount, t1.CreatedAt, t2.Type into i_old_amount, i_old_createdAt, i_old_category_type
     from Transactions t1 join Categories t2 on t1.CategoryId = t2.Id where t1.Id = p_id and t1.AccountId = p_accountId for update;
@@ -192,6 +210,19 @@ begin
         return;
     end if;
 
+    select UpdatedAt into i_account_updated_at from Accounts where Id = p_accountId;
+
+    i_current_month_start := date_trunc('month', now() at time zone 'Asia/Kolkata');
+    i_current_week_start := date_trunc('week', now() at time zone 'Asia/Kolkata');
+
+    if i_account_updated_at < i_current_month_start then
+        i_reset_month := true;
+    end if;
+
+    if i_account_updated_at < i_current_week_start then
+        i_reset_week := true;
+    end if;
+
     update Transactions set CategoryId = p_categoryId, Description = p_description, Amount = p_amount, CreatedAt = p_createdAt, UpdatedAt = now() at time zone 'Asia/Kolkata' where Id = p_id;
 
     update Accounts
@@ -203,19 +234,31 @@ begin
                      - case when i_old_category_type = 1 then i_old_amount else 0 end
                      + case when i_new_category_type = 1 then p_amount else 0 end,
 
-        MonthIncome = MonthIncome
-                      - case when i_old_category_type = 0 and i_old_createdAt >= date_trunc('month', p_createdAt) then i_old_amount else 0 end
-                      + case when i_new_category_type = 0 and i_old_createdAt >= date_trunc('month', p_createdAt) then p_amount else 0 end,
-        MonthExpense = MonthExpense
-                       - case when i_old_category_type = 1 and i_old_createdAt >= date_trunc('month', p_createdAt) then i_old_amount else 0 end
-                       + case when i_new_category_type = 1 and i_old_createdAt >= date_trunc('month', p_createdAt) then p_amount else 0 end,
+        MonthIncome = case 
+            when i_reset_month then case when i_new_category_type = 0 and p_createdAt >= i_current_month_start then p_amount else 0 end
+            else MonthIncome 
+                - case when i_old_category_type = 0 and i_old_createdAt >= i_current_month_start then i_old_amount else 0 end
+                + case when i_new_category_type = 0 and p_createdAt >= i_current_month_start then p_amount else 0 end
+        end,
+        MonthExpense = case 
+            when i_reset_month then case when i_new_category_type = 1 and p_createdAt >= i_current_month_start then p_amount else 0 end
+            else MonthExpense 
+                - case when i_old_category_type = 1 and i_old_createdAt >= i_current_month_start then i_old_amount else 0 end
+                + case when i_new_category_type = 1 and p_createdAt >= i_current_month_start then p_amount else 0 end
+        end,
 
-        WeekIncome = WeekIncome
-                     - case when i_old_category_type = 0 and i_old_createdAt >= date_trunc('week', p_createdAt) then i_old_amount else 0 end
-                     + case when i_new_category_type = 0 and i_old_createdAt >= date_trunc('week', p_createdAt) then p_amount else 0 end,
-        WeekExpense = WeekExpense
-                      - case when i_old_category_type = 1 and i_old_createdAt >= date_trunc('week', p_createdAt) then i_old_amount else 0 end
-                      + case when i_new_category_type = 1 and i_old_createdAt >= date_trunc('week', p_createdAt) then p_amount else 0 end,
+        WeekIncome = case 
+            when i_reset_week then case when i_new_category_type = 0 and p_createdAt >= i_current_week_start then p_amount else 0 end
+            else WeekIncome 
+                - case when i_old_category_type = 0 and i_old_createdAt >= i_current_week_start then i_old_amount else 0 end
+                + case when i_new_category_type = 0 and p_createdAt >= i_current_week_start then p_amount else 0 end
+        end,
+        WeekExpense = case 
+            when i_reset_week then case when i_new_category_type = 1 and p_createdAt >= i_current_week_start then p_amount else 0 end
+            else WeekExpense 
+                - case when i_old_category_type = 1 and i_old_createdAt >= i_current_week_start then i_old_amount else 0 end
+                + case when i_new_category_type = 1 and p_createdAt >= i_current_week_start then p_amount else 0 end
+        end,
 
         UpdatedAt = now() at time zone 'Asia/Kolkata'
     where Id = p_accountId;
