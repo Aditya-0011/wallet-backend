@@ -2,8 +2,6 @@ name: Publish and deploy Backend
 
 on:
   push:
-    branches:
-      - main
     tags:
       - deploy
 
